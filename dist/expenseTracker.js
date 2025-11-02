@@ -34,12 +34,29 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 const fs = require("fs").promises;
+class Saving {
+    constructor(title, amount) {
+        this.title = title;
+        this.amount = amount;
+        this.date = new Date().toLocaleString();
+    }
+    toJSON() {
+        return {
+            title: this.title,
+            amount: this.amount,
+            date: this.date,
+        };
+    }
+}
 var MenuOption;
 (function (MenuOption) {
     MenuOption["Add"] = "1";
     MenuOption["View"] = "2";
     MenuOption["Total"] = "3";
     MenuOption["Filter"] = "4";
+    MenuOption["AddSaving"] = "6";
+    MenuOption["ViewSavings"] = "7";
+    MenuOption["TotalSavings"] = "8";
     MenuOption["Exit"] = "5";
 })(MenuOption || (MenuOption = {}));
 // ==============================
@@ -68,19 +85,39 @@ class ExpenseTracker {
     constructor(filename = "expenses.json") {
         this.filename = filename;
         this.expenses = [];
+        this.savings = [];
     }
     // 🔹 Load existing expenses from file
     async loadExpenses() {
         try {
             const data = await fs.readFile(this.filename, "utf-8");
             const parsed = JSON.parse(data);
-            this.expenses = parsed.map((exp) => {
-                const e = new Expense(exp.title, exp.amount, exp.category);
-                // preserve original date from file when available
-                if (exp.date)
-                    e.date = exp.date;
-                return e;
-            });
+            // support old format (array of expenses) and new format ({ expenses, savings })
+            if (Array.isArray(parsed)) {
+                const parsedArr = parsed;
+                this.expenses = parsedArr.map((exp) => {
+                    const e = new Expense(exp.title, exp.amount, exp.category);
+                    if (exp.date)
+                        e.date = exp.date;
+                    return e;
+                });
+                this.savings = [];
+            }
+            else {
+                const parsedObj = parsed;
+                this.expenses = (parsedObj.expenses || []).map((exp) => {
+                    const e = new Expense(exp.title, exp.amount, exp.category);
+                    if (exp.date)
+                        e.date = exp.date;
+                    return e;
+                });
+                this.savings = (parsedObj.savings || []).map((s) => {
+                    const save = new Saving(s.title, s.amount);
+                    if (s.date)
+                        save.date = s.date;
+                    return save;
+                });
+            }
         }
         catch (error) {
             this.expenses = [];
@@ -88,7 +125,11 @@ class ExpenseTracker {
     }
     // 🔹 Save all expenses to file
     async saveExpenses() {
-        await fs.writeFile(this.filename, JSON.stringify(this.expenses.map((e) => e.toJSON()), null, 4));
+        const payload = {
+            expenses: this.expenses.map((e) => e.toJSON()),
+            savings: this.savings.map((s) => s.toJSON()),
+        };
+        await fs.writeFile(this.filename, JSON.stringify(payload, null, 4));
     }
     // 🔹 Add a new expense
     async addExpense(title, amount, category) {
@@ -96,6 +137,13 @@ class ExpenseTracker {
         this.expenses.push(expense);
         await this.saveExpenses();
         console.log(`✅ Expense '${title}' added successfully!`);
+    }
+    // 🔹 Add saving
+    async addSaving(title, amount) {
+        const saving = new Saving(title, amount);
+        this.savings.push(saving);
+        await this.saveExpenses();
+        console.log(`✅ Saving '${title}' added successfully!`);
     }
     // 🔹 Show all expenses
     showExpenses() {
@@ -112,6 +160,20 @@ class ExpenseTracker {
     totalExpense() {
         const total = this.expenses.reduce((sum, exp) => sum + exp.amount, 0);
         console.log(`\n💰 Total Expense: ₹${total}`);
+    }
+    // 🔹 Show savings
+    showSavings() {
+        if (this.savings.length === 0) {
+            console.log("📂 No savings recorded yet.");
+            return;
+        }
+        console.log("\nYour Savings:\n----------------");
+        this.savings.forEach((s, index) => console.log(`${index + 1}. ${s.title} - ₹${s.amount} on ${s.date}`));
+    }
+    // 🔹 Total savings
+    totalSavings() {
+        const total = this.savings.reduce((sum, s) => sum + s.amount, 0);
+        console.log(`\n💰 Total Savings: ₹${total}`);
     }
     // 🔹 Filter by category
     filterByCategory(category) {
@@ -138,6 +200,9 @@ async function main() {
         console.log("3. View Total Expense");
         console.log("4. Filter by Category");
         console.log("5. Exit");
+        console.log("6. Add Saving");
+        console.log("7. View Savings");
+        console.log("8. View Total Savings");
         const choice = readlineSync.question("Enter your choice (1-5): ");
         switch (choice) {
             case MenuOption.Add:
@@ -160,6 +225,22 @@ async function main() {
             case MenuOption.Filter:
                 const filterCat = readlineSync.question("Enter category to filter: ");
                 tracker.filterByCategory(filterCat);
+                break;
+            case MenuOption.AddSaving:
+                const sTitle = readlineSync.question("Enter saving title: ");
+                const sAmount = parseFloat(readlineSync.question("Enter amount (₹): "));
+                if (isNaN(sAmount)) {
+                    console.log("❌ Invalid amount. Please enter a number.");
+                }
+                else {
+                    await tracker.addSaving(sTitle, sAmount);
+                }
+                break;
+            case MenuOption.ViewSavings:
+                tracker.showSavings();
+                break;
+            case MenuOption.TotalSavings:
+                tracker.totalSavings();
                 break;
             case MenuOption.Exit:
                 console.log("👋 Exiting... Have a great day!");
